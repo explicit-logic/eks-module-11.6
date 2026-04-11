@@ -1,21 +1,17 @@
-# Module 11 - Kubernetes on AWS - EKS
+# Complete CI/CD Pipeline with EKS and private DockerHub registry
 
-This repository contains a demo project created as part of my **DevOps studies** in the [TechWorld with Nana – DevOps Bootcamp](https://www.techworld-with-nana.com/devops-bootcamp).
-
-**Demo Project:** Complete CI/CD Pipeline with EKS and private DockerHub registry
-
-**Technologies used:** Kubernetes, Jenkins, AWS EKS, Docker Hub, Java, Maven, Linux, Docker,Git
+**Technologies used:** Kubernetes, Jenkins, AWS EKS, Docker Hub, Java, Maven, Linux, Docker, Git
 
 **Project Description:**
 
 - Write K8s manifest files for Deployment and Service configuration
 - Integrate deploy step in the CI/CD pipeline to deploy newly built application image from DockerHub private registry to the EKS cluster
 - So the complete CI/CD project we build has the following configuration:
-   a. CI step: Increment version
-   b. CI step: Build artifact for Java Maven application
-   c. CI step: Build and push Docker image to DockerHub
-   d. CD step: Deploy new application version to EKS cluster
-   e. CD step: Commit the version update
+   - a. CI step: Increment version
+   - b. CI step: Build artifact for Java Maven application
+   - c. CI step: Build and push Docker image to DockerHub
+   - d. CD step: Deploy new application version to EKS cluster
+   - e. CD step: Commit the version update
 
 ---
 
@@ -27,74 +23,84 @@ Before starting, complete the following module:
 
 ### Overview
 
-![](./images/overview.png)
+![Pipeline Overview](./images/overview.png)
 
 ---
 
-### Write K8s manifest files for Deployment and Service configuration
+## Step 1: Write K8s Manifest Files for Deployment and Service
 
-See:
+The Kubernetes manifest files define how the application is deployed and exposed:
 
-[Deployment config](./kubernetes/deployment.yaml)
+- [Deployment config](./kubernetes/deployment.yaml)
+- [Service config](./kubernetes/service.yaml)
 
-[Service config](./kubernetes/service.yaml)
+> **Note:** The variables `$APP_NAME` and `$APP_IMAGE` are substituted with actual values using `envsubst` during the pipeline deploy stage.
 
-### Install `gettext-base` tool on Jenkins
+---
 
-- Connect to Jenkins server and go inside Jenkins container
+## Step 2: Install `gettext-base` on Jenkins
+
+The `gettext-base` package provides the `envsubst` command used for variable substitution in manifest templates.
+
+1. Connect to the Jenkins server and enter the Jenkins container:
+
 ```sh
 ssh root@<DROPLET_IP>
 docker ps
 docker exec -it -u 0 <container_id> bash
 ```
 
-- Install `gettext-base`
+2. Install `gettext-base` and verify the installation:
 
 ```sh
-apt-get install gettext-base
-
-# to verify installation is completed
+apt-get update && apt-get install -y gettext-base
 envsubst -V
 ```
 
-- Leave container
+3. Exit the container.
 
-### Create Secret for DockerHub credentials
+---
 
-> Secrets would be hosted in one repository
-> One Secret per Namespace
+## Step 3: Create a Secret for DockerHub Credentials
 
-- Configure conection to your cluster
+> Secrets are scoped per namespace. In this setup, one secret is used per namespace.
+
+1. Configure your local connection to the EKS cluster:
+
 ```sh
 aws configure list
 aws eks update-kubeconfig --name demo-cluster --region <your-region>
 ```
 
-- Create a secret
+2. Create the Docker registry secret:
 
 ```sh
 kubectl create secret docker-registry dockerhub \
---docker-server=docker.io \
---docker-username=<your-username> \
---docker-password=<your-password>
+  --docker-server=docker.io \
+  --docker-username=<your-username> \
+  --docker-password=<your-password>
+```
 
+3. Verify the secret was created:
+
+```sh
 kubectl get secret
 ```
 
-![](./images/dockerhub-secret.png)
+![DockerHub Secret](./images/dockerhub-secret.png)
 
-### Configure a Multibranch Pipeline in Jenkins
+---
 
-### Install Required Plugin
+## Step 4: Configure a Multibranch Pipeline in Jenkins
+
+### 4.1 Install the Required Plugin
 
 1. Navigate to **Manage Jenkins** → **Plugins** → **Available Plugins**
-2. Search for and install:
+2. Search for and install: **Ignore Committer Strategy**
 
-**Plugin:** `Ignore Committer Strategy`
+> This plugin prevents multibranch pipelines from triggering new builds when commits are made by specified email addresses — used here to break the CI commit loop caused by Jenkins version-bump commits.
 
-> Prevents multibranch pipelines from triggering new builds when commits are made by ignored email addresses — used here to break the CI commit loop.
-
-### Create GitHub Credentials
+### 4.2 Create GitHub Credentials
 
 Jenkins needs a GitHub Personal Access Token to clone the repository and update commit statuses.
 
@@ -104,11 +110,11 @@ Jenkins needs a GitHub Personal Access Token to clone the repository and update 
 2. Set **Note** to `jenkins`
 3. Select the following scopes:
 
-| Scope | Reason |
-|---|---|
-| `admin:repo_hook` | Create, read, and delete webhooks |
-| `public_repo` | Access public repositories |
-| `repo:status` | Update commit statuses |
+| Scope              | Reason                              |
+| ------------------- | ----------------------------------- |
+| `admin:repo_hook`  | Create, read, and delete webhooks   |
+| `public_repo`      | Access public repositories          |
+| `repo:status`      | Update commit statuses              |
 
 4. Click **Generate token** and copy it immediately
 
@@ -117,25 +123,25 @@ Jenkins needs a GitHub Personal Access Token to clone the repository and update 
 1. Navigate to **Manage Jenkins** → **Credentials**
 2. Click **Add Credentials** and fill in:
 
-| Field | Value |
-|---|---|
-| Kind | `Username with password` |
-| ID | `github` |
-| Username | Your GitHub username *(not your email)* |
+| Field    | Value                                              |
+| -------- | -------------------------------------------------- |
+| Kind     | `Username with password`                           |
+| ID       | `github`                                           |
+| Username | Your GitHub username *(not your email)*            |
 | Password | Your personal access token *(starts with `ghp_`)* |
 
-### Create a Multibranch Pipeline
+### 4.3 Create the Multibranch Pipeline
 
 1. Go to **Dashboard** → **New Item**
 2. Name it `cicd-dockerhub`, select **Multibranch Pipeline**, click **OK**
 
 **Branch Sources:**
 
-Click **Add source** → **GitHub** and fill in:
+Click **Add source** → **GitHub** and configure:
 
-| Field | Value |
-|---|---|
-| Credentials | `github` |
+| Field                | Value                                              |
+| -------------------- | -------------------------------------------------- |
+| Credentials          | `github`                                           |
 | Repository HTTPS URL | `https://github.com/explicit-logic/eks-module-11.6` |
 
 Click **Validate** to confirm access.
@@ -148,17 +154,21 @@ Click **Validate** to confirm access.
 
 **Build Strategies:**
 
-1. Add `Ignore Committer Strategy`
+1. Add **Ignore Committer Strategy**
    - **List of author emails to ignore:** `jenkins@example.com`
 2. Check **Allow builds when a changeset contains non-ignored author(s)**
 
 > This combination ensures that version-bump commits made by Jenkins do not re-trigger the pipeline, preventing an infinite build loop.
 
+![Ignore Committer Strategy configuration](./images/ignore-commiter.png)
+
 3. Click **Save** — Jenkins will scan the repository and create a job for each branch.
 
-### Add AWS credentials to Jenkins
+---
 
-#### Create an IAM user for Jenkins
+## Step 5: Add AWS Credentials to Jenkins
+
+### 5.1 Create an IAM User for Jenkins
 
 1. Go to **IAM** → **Users** → **Create user**
    - Name: `jenkins`
@@ -170,11 +180,13 @@ Click **Validate** to confirm access.
 
 ![AWS Jenkins IAM user](./images/aws-jenkins-user.png)
 
-#### Grant the IAM user access to the EKS cluster
+### 5.2 Grant the IAM User Access to the EKS Cluster
 
-Find the user's ARN in the IAM console:
+1. Find the user's ARN in the IAM console:
 
 ![Jenkins user ARN](./images/jenkins-user-arn.png)
+
+2. Map the IAM user to the cluster:
 
 ```sh
 eksctl create iamidentitymapping \
@@ -185,7 +197,7 @@ eksctl create iamidentitymapping \
   --username jenkins
 ```
 
-#### Create an access key
+### 5.3 Create an Access Key
 
 1. In IAM, open the `jenkins` user → **Security credentials** → **Create access key**
 2. Use case: **Application running outside AWS**
@@ -193,17 +205,31 @@ eksctl create iamidentitymapping \
 
 ![Access key](./images/access-key.png)
 
-#### Store credentials in Jenkins
+### 5.4 Store Credentials in Jenkins
 
-Go to `cicd-dockerhub` → **Credentials** → **Global** → **Add Credentials**
+1. Go to `cicd-dockerhub` → **Credentials** → **Global** → **Add Credentials**
+2. Add two **Secret text** credentials:
 
-Add two **Secret text** credentials:
-
-| ID | Secret |
-|---|---|
-| `AWS_ACCESS_KEY_ID` | `<Access key>` |
-| `AWS_SECRET_ACCESS_KEY` | `<Secret access key>` |
+| ID                       | Secret               |
+| ------------------------ | -------------------- |
+| `AWS_ACCESS_KEY_ID`      | `<Access key>`       |
+| `AWS_SECRET_ACCESS_KEY`  | `<Secret access key>` |
 
 ![Jenkins AWS credentials](./images/jenkins-aws-creds.png)
 
 ---
+
+## Step 6: Run the Pipeline
+
+Trigger the pipeline and verify the deployment.
+
+### Demo
+
+![Pipeline demo](./images/demo.gif)
+
+![Jenkins version-bump commit](./images/jenkins-commit.png)
+
+![Pod details via kubectl describe](./images/kubectl-describe-pod.png)
+
+---
+Reference: https://www.techworld-with-nana.com/devops-bootcamp
